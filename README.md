@@ -33,6 +33,11 @@ We use Retrieval-Augmented Generation (RAG). No model is trained.
 | UI | Streamlit |
 | Tools | VS Code, Git, GitHub |
 
+## Planned Features
+
+- Support for TXT, CSV and Excel (.xlsx) files, in addition to PDF.
+- Keyword (BM25) search and reranking.
+
 ## Team and Responsibilities
 
 | Member | Area | Files | Responsibility |
