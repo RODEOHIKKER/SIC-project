@@ -52,7 +52,7 @@ def answer(question):
                 },
             ],
         )
-    except (httpx.ConnectError, httpx.ConnectTimeout):
+    except (ConnectionError, httpx.ConnectError, httpx.ConnectTimeout):
         return {
             "answer": "Ollama is unavailable. Start Ollama and try again.",
             "sources": [],

@@ -1,0 +1,4 @@
+pypdf>=4
+chromadb
+httpx
+ollama

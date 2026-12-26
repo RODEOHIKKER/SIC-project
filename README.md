@@ -1,6 +1,6 @@
 # RAG-Based Domain Q&A System
 
-A web app that answers questions from your own PDF documents and shows the file and page each answer came from. Example domain: college regulations.
+A Python RAG project that answers questions from your own PDF documents and shows the file and page each answer came from. A web UI is planned; it is not included yet. Example domain: college regulations.
 
 ## Problem Statement
 
