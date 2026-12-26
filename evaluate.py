@@ -1,29 +1,32 @@
 import csv
-import warnings
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+QUESTIONS_PATH = PROJECT_ROOT / "questions.csv"
+RESULTS_PATH = PROJECT_ROOT / "results.csv"
+FIELDNAMES = [
+    "question",
+    "expected",
+    "source",
+    "page",
+    "answer",
+    "top4",
+    "correct",
+]
 
-
-if (PROJECT_ROOT / "rag.py").exists():
+if (PROJECT_ROOT / "rag.py").is_file():
     from rag import answer
 else:
-    warnings.warn("rag.py not found; using dummy answer() implementation.")
-    print("WARNING: rag.py not found; using dummy answer() implementation.")
-
-    def answer(question):
-        return {"answer": "", "sources": []}
+    print("ERROR: rag.py was not found.")
+    answer = None
 
 
-if (PROJECT_ROOT / "retriever.py").exists():
+if (PROJECT_ROOT / "retriever.py").is_file():
     from retriever import search
 else:
-    warnings.warn("retriever.py not found; using dummy search() implementation.")
-    print("WARNING: retriever.py not found; using dummy search() implementation.")
-
-    def search(question, k=4):
-        return []
+    print("ERROR: retriever.py was not found.")
+    search = None
 
 
 def get_value(item, key, default=None):
@@ -53,115 +56,134 @@ def matches_source_and_page(item, expected_source, expected_page):
     )
 
 
-questions_path = PROJECT_ROOT / "questions.csv"
-results_path = PROJECT_ROOT / "results.csv"
+def write_results(rows):
+    with RESULTS_PATH.open("w", newline="", encoding="utf-8-sig") as results_file:
+        writer = csv.DictWriter(results_file, fieldnames=FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(rows)
 
-if not questions_path.exists():
-    raise FileNotFoundError(f"Missing required file: {questions_path}")
 
-with questions_path.open("r", newline="", encoding="utf-8-sig") as questions_file:
-    reader = csv.DictReader(questions_file)
-    required_columns = {"question", "expected", "source", "page"}
-    fieldnames_in_input = reader.fieldnames
+def main():
+    if answer is None or search is None:
+        write_results([])
+        print(f"Saved an empty results file to {RESULTS_PATH}")
+        return 1
 
-    if fieldnames_in_input is None:
-        rows = []
-    else:
-        missing_columns = required_columns - set(fieldnames_in_input)
-        if missing_columns:
-            raise ValueError(
-                "questions.csv is missing columns: "
-                + ", ".join(sorted(missing_columns))
-            )
-        rows = list(reader)
+    if not QUESTIONS_PATH.is_file():
+        write_results([])
+        print(f"ERROR: Missing required file: {QUESTIONS_PATH}")
+        print(f"Saved an empty results file to {RESULTS_PATH}")
+        return 1
 
-output_rows = []
-source_hits = 0
-page_hits = 0
-both_hits = 0
+    try:
+        with QUESTIONS_PATH.open("r", newline="", encoding="utf-8-sig") as questions_file:
+            reader = csv.DictReader(questions_file)
+            if reader.fieldnames is None:
+                write_results([])
+                print("ERROR: questions.csv is empty.")
+                print(f"Saved an empty results file to {RESULTS_PATH}")
+                return 0
 
-for row in rows:
-    question = (row.get("question") or "").strip()
-    answer_text = ""
-    top_four = []
+            required_columns = {"question", "expected", "source", "page"}
+            missing_columns = required_columns - set(reader.fieldnames)
+            if missing_columns:
+                write_results([])
+                print(
+                    "ERROR: questions.csv is missing columns: "
+                    + ", ".join(sorted(missing_columns))
+                )
+                print(f"Saved an empty results file to {RESULTS_PATH}")
+                return 1
 
-    if not question:
-        answer_text = "ERROR: Empty question."
-    else:
-        try:
-            result = answer(question)
-            answer_text = (
-                result.get("answer", "")
-                if isinstance(result, dict)
-                else ""
-            )
-        except Exception as exc:
-            answer_text = f"ERROR: answer() failed: {exc}"
+            rows = list(reader)
+    except (OSError, csv.Error) as exc:
+        write_results([])
+        print(f"ERROR: Could not read questions.csv: {exc}")
+        print(f"Saved an empty results file to {RESULTS_PATH}")
+        return 1
 
-        try:
-            top_four = list(search(question, k=4)[:4])
-        except Exception as exc:
-            answer_text = (
-                f"{answer_text}\nERROR: search() failed: {exc}".strip()
-            )
-            top_four = []
+    output_rows = []
+    source_hits = 0
+    page_hits = 0
+    both_hits = 0
 
-    output_rows.append(
-        {
-            "question": row["question"],
-            "expected": row["expected"],
-            "source": row["source"],
-            "page": row["page"],
-            "answer": answer_text,
-            "top4": str(top_four),
-            "correct": "",
-        }
-    )
+    for row in rows:
+        question = (row.get("question") or "").strip()
+        answer_text = ""
+        top_four = []
 
-    source_match = any(
-        normalized_source(
-            get_value(item, "source") or get_value(item, "file")
+        if not question:
+            answer_text = "ERROR: Empty question."
+        else:
+            try:
+                result = answer(question)
+                answer_text = (
+                    result.get("answer", "")
+                    if isinstance(result, dict)
+                    else ""
+                )
+            except Exception as exc:
+                answer_text = f"ERROR: answer() failed: {exc}"
+
+            try:
+                search_results = search(question, k=4)
+                top_four = list(search_results[:4]) if search_results else []
+            except Exception as exc:
+                answer_text = (
+                    f"{answer_text}\nERROR: search() failed: {exc}".strip()
+                )
+
+        output_rows.append(
+            {
+                "question": row["question"],
+                "expected": row["expected"],
+                "source": row["source"],
+                "page": row["page"],
+                "answer": answer_text,
+                "top4": str(top_four),
+                "correct": "",
+            }
         )
-        == normalized_source(row["source"].strip())
-        for item in top_four
+
+        expected_source = (row["source"] or "").strip()
+        expected_page = (row["page"] or "").strip()
+
+        source_match = bool(expected_source) and any(
+            normalized_source(
+                get_value(item, "source") or get_value(item, "file")
+            )
+            == normalized_source(expected_source)
+            for item in top_four
+        )
+        page_match = bool(expected_page) and any(
+            str(get_value(item, "page")).strip() == expected_page
+            for item in top_four
+        )
+        both_match = bool(expected_source) and bool(expected_page) and any(
+            matches_source_and_page(item, expected_source, expected_page)
+            for item in top_four
+        )
+
+        source_hits += int(source_match)
+        page_hits += int(page_match)
+        both_hits += int(both_match)
+
+    write_results(output_rows)
+
+    total = len(rows)
+    source_percent = 100 * source_hits / total if total else 0
+    page_percent = 100 * page_hits / total if total else 0
+    both_percent = 100 * both_hits / total if total else 0
+
+    print(f"Correct source in top 4: {source_hits}/{total} ({source_percent:.1f}%)")
+    print(f"Correct page in top 4: {page_hits}/{total} ({page_percent:.1f}%)")
+    print(
+        f"Correct source and page in top 4: "
+        f"{both_hits}/{total} ({both_percent:.1f}%)"
     )
-    page_match = any(
-        str(get_value(item, "page")).strip() == row["page"].strip()
-        for item in top_four
-    )
-    both_match = any(
-        matches_source_and_page(item, row["source"], row["page"])
-        for item in top_four
-    )
+    print(f"Saved results to {RESULTS_PATH}")
+    return 0
 
-    source_hits += int(source_match)
-    page_hits += int(page_match)
-    both_hits += int(both_match)
 
-fieldnames = [
-    "question",
-    "expected",
-    "source",
-    "page",
-    "answer",
-    "top4",
-    "correct",
-]
-
-with results_path.open("w", newline="", encoding="utf-8-sig") as results_file:
-    writer = csv.DictWriter(results_file, fieldnames=fieldnames)
-    writer.writeheader()
-    writer.writerows(output_rows)
-
-total = len(rows)
-source_percent = 100 * source_hits / total if total else 0
-page_percent = 100 * page_hits / total if total else 0
-both_percent = 100 * both_hits / total if total else 0
-
-print(f"Correct source in top 4: {source_hits}/{total} ({source_percent:.1f}%)")
-print(f"Correct page in top 4: {page_hits}/{total} ({page_percent:.1f}%)")
-print(
-    f"Correct source and page in top 4: "
-    f"{both_hits}/{total} ({both_percent:.1f}%)"
-)
-print(f"Saved results to {results_path}")
+if __name__ == "__main__":
+    raise SystemExit(main())

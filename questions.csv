@@ -1,1 +1,6 @@
 question,expected,source,page
+"What is the minimum attendance required?","75% attendance in each course during the semester","sample_college_regulations_testing_only.pdf","1"
+"How many internal assessment tests are conducted?","Two internal assessment tests","sample_college_regulations_testing_only.pdf","1"
+"What should a student do if they cannot attend classes?","Inform the appropriate faculty member or academic office and submit a leave application","sample_college_regulations_testing_only.pdf","1"
+"What should students carry to the examination venue?","A valid student identity card","sample_college_regulations_testing_only.pdf","1"
+"What should students do with borrowed library books?","Return borrowed books by the due date","sample_college_regulations_testing_only.pdf","1"

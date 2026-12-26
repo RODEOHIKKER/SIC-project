@@ -1,5 +1,4 @@
 from pathlib import Path
-import warnings
 
 import streamlit as st
 
@@ -8,37 +7,29 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_ROOT / "data"
 
 
-if (PROJECT_ROOT / "rag.py").exists():
+try:
     from rag import answer
+except ImportError as exc:
+    answer = None
+    rag_import_error = exc
 else:
-    warnings.warn("rag.py not found; using dummy answer() implementation.")
-    print("WARNING: rag.py not found; using dummy answer() implementation.")
+    rag_import_error = None
 
-    def answer(question):
-        return {
-            "answer": "RAG is unavailable because rag.py was not found.",
-            "sources": [],
-        }
-
-
-if (PROJECT_ROOT / "ingest.py").exists():
+try:
     from ingest import load_chunks
+except ImportError as exc:
+    load_chunks = None
+    ingest_import_error = exc
 else:
-    warnings.warn("ingest.py not found; using dummy load_chunks() implementation.")
-    print("WARNING: ingest.py not found; using dummy load_chunks() implementation.")
+    ingest_import_error = None
 
-    def load_chunks(folder="data"):
-        return []
-
-
-if (PROJECT_ROOT / "retriever.py").exists():
+try:
     from retriever import index
+except ImportError as exc:
+    index = None
+    retriever_import_error = exc
 else:
-    warnings.warn("retriever.py not found; using dummy index() implementation.")
-    print("WARNING: retriever.py not found; using dummy index() implementation.")
-
-    def index(chunks):
-        return None
+    retriever_import_error = None
 
 
 st.set_page_config(page_title="RAG System", page_icon=":books:")
@@ -49,6 +40,8 @@ question = st.text_area("Question", height=120)
 if st.button("Ask"):
     if not question.strip():
         st.error("Please enter a question.")
+    elif answer is None:
+        st.error(f"Cannot answer questions: rag.py could not be loaded ({rag_import_error}).")
     else:
         with st.spinner("Finding an answer..."):
             try:
@@ -57,7 +50,10 @@ if st.button("Ask"):
                 st.error(f"Failed to answer the question: {exc}")
             else:
                 st.subheader("Answer")
-                st.write(result.get("answer", "") if isinstance(result, dict) else "")
+                if not isinstance(result, dict):
+                    st.error("The answer module returned an unexpected result.")
+                else:
+                    st.write(result.get("answer", ""))
 
                 st.subheader("Sources")
                 sources = result.get("sources", []) if isinstance(result, dict) else []
@@ -66,22 +62,12 @@ if st.button("Ask"):
                 else:
                     for source in sources:
                         if isinstance(source, dict):
-                            source_name = (
-                                source.get("source")
-                                or source.get("file")
-                                or source.get("filename")
-                                or "Unknown source"
-                            )
+                            source_name = source.get("source") or "Unknown source"
                             page = source.get("page")
-                            text = source.get("text") or source.get("content") or ""
-                            label = str(source_name)
-                            if page is not None:
-                                label += f", page {page}"
-                            st.markdown(f"**{label}**")
-                            if text:
-                                st.write(text)
+                            label = f"{source_name}, page {page}" if page is not None else str(source_name)
+                            st.markdown(f"- **{label}**")
                         else:
-                            st.write(source)
+                            st.markdown(f"- {source}")
 
 
 st.divider()
@@ -91,6 +77,15 @@ uploaded_pdf = st.file_uploader("Choose a PDF", type=["pdf"])
 
 if uploaded_pdf is not None:
     if st.button("Index PDF"):
+        if load_chunks is None or index is None:
+            missing_modules = []
+            if load_chunks is None:
+                missing_modules.append(f"ingest.py ({ingest_import_error})")
+            if index is None:
+                missing_modules.append(f"retriever.py ({retriever_import_error})")
+            st.error("Cannot index PDF: " + ", ".join(missing_modules))
+            st.stop()
+
         try:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
             pdf_path = DATA_DIR / uploaded_pdf.name
@@ -98,12 +93,23 @@ if uploaded_pdf is not None:
 
             with st.spinner("Loading and indexing PDF..."):
                 chunks = load_chunks(folder="data")
-                if not chunks:
+                if not isinstance(chunks, list):
+                    st.error("The ingestion module returned an invalid chunk format.")
+                    st.stop()
+
+                uploaded_chunks = [
+                    chunk
+                    for chunk in chunks
+                    if isinstance(chunk, dict)
+                    and chunk.get("source") == uploaded_pdf.name
+                ]
+
+                if not uploaded_chunks:
                     st.error("The uploaded PDF yielded no text.")
                 else:
-                    index(chunks)
+                    index(uploaded_chunks)
                     st.success(
-                        f"Indexed {len(chunks)} chunks from {uploaded_pdf.name}."
+                        f"Indexed {len(uploaded_chunks)} chunks from {uploaded_pdf.name}."
                     )
         except Exception as exc:
             st.error(f"Failed to process PDF: {exc}")
