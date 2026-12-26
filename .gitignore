@@ -1,0 +1,9 @@
+venv/
+.venv/
+db/
+data/
+__pycache__/
+.env
+results.csv
+chunks.json
+report.json
