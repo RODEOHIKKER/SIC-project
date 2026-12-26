@@ -1,5 +1,7 @@
 streamlit
-pypdf
+pypdf>=4
 chromadb
 sentence-transformers
+httpx
 ollama
+
