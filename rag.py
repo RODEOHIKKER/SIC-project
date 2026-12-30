@@ -1,10 +1,10 @@
 from pathlib import Path
 
-import httpx
-import ollama
+import groq
+import streamlit as st
 
 
-MODEL = "llama3.2"
+MODEL = "openai/gpt-oss-120b"
 _RETRIEVER_FILE = Path(__file__).with_name("retriever.py")
 
 if _RETRIEVER_FILE.is_file():
@@ -32,7 +32,22 @@ def answer(question):
     )
 
     try:
-        response = ollama.chat(
+        api_key = st.secrets["GROQ_API_KEY"]
+    except Exception:
+        return {
+            "answer": "Groq API key is missing. Configure GROQ_API_KEY in Streamlit Secrets.",
+            "sources": [],
+        }
+
+    if not isinstance(api_key, str) or not api_key.strip():
+        return {
+            "answer": "Groq API key is missing. Configure GROQ_API_KEY in Streamlit Secrets.",
+            "sources": [],
+        }
+
+    try:
+        client = groq.Groq(api_key=api_key)
+        response = client.chat.completions.create(
             model=MODEL,
             messages=[
                 {
@@ -52,13 +67,38 @@ def answer(question):
                 },
             ],
         )
-    except (ConnectionError, httpx.ConnectError, httpx.ConnectTimeout):
+    except groq.AuthenticationError:
         return {
-            "answer": "Ollama is unavailable. Start Ollama and try again.",
+            "answer": "Groq authentication failed. Check GROQ_API_KEY.",
+            "sources": [],
+        }
+    except groq.RateLimitError:
+        return {
+            "answer": "Groq rate limit exceeded. Try again later.",
+            "sources": [],
+        }
+    except (groq.APITimeoutError, groq.APIConnectionError):
+        return {
+            "answer": "Groq is unreachable or the request timed out. Try again.",
+            "sources": [],
+        }
+    except groq.APIStatusError as exc:
+        return {
+            "answer": f"Groq API request failed (HTTP {exc.status_code}).",
+            "sources": [],
+        }
+    except groq.APIError as exc:
+        return {
+            "answer": f"Groq API error: {exc}",
+            "sources": [],
+        }
+    except Exception as exc:
+        return {
+            "answer": f"Groq request failed: {exc}",
             "sources": [],
         }
 
-    answer_text = response.message.content.strip()
+    answer_text = response.choices[0].message.content.strip()
     if answer_text == "I don't know":
         return {"answer": answer_text, "sources": []}
 
